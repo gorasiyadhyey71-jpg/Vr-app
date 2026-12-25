@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hand VR prototype</title>
+<link rel="manifest" href="manifest.json">
+<style>
+html,body{margin:0;height:100%;background:#06121f;color:#e8f6ff;font-family:system-ui,sans-serif}
+canvas{width:100%;height:100%;object-fit:contain;display:block}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#06121f;padding:24px;text-align:center}
+button{font:600 18px system-ui;padding:14px 28px;border:0;border-radius:8px;background:#53d8fb;color:#06121f}
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="640"></canvas>
+<div id="start">
+  <p>Phone ko landscape mein rakho. Button dabane ke liye angootha aur pehli ungli jodo.</p>
+  <button id="go">Start camera</button>
+  <p id="msg"></p>
+</div>
+<script type="module">
+const V='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const out=document.getElementById('c').getContext('2d');
+const eye=document.createElement('canvas');eye.width=eye.height=640;
+const g=eye.getContext('2d');
+const video=document.createElement('video');video.playsInline=true;video.muted=true;
+const msg=document.getElementById('msg');
+const buttons=[
+  {label:'Snow',x:60,tint:'rgba(150,200,255,.35)'},
+  {label:'Sunset',x:250,tint:'rgba(255,130,60,.35)'},
+  {label:'Clear',x:440,tint:null}];
+let tint=null,tracker,pinched=false,last=-1,hands=[];
+
+document.getElementById('go').onclick=async()=>{
+  msg.textContent='Loading…';
+  try{
+    video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    await video.play();
+    const {FilesetResolver,HandLandmarker}=await import(V+'/vision_bundle.mjs');
+    tracker=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(V+'/wasm'),{
+      baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},
+      runningMode:'VIDEO',numHands:2});
+    document.getElementById('start').style.display='none';
+    document.documentElement.requestFullscreen?.().catch(()=>{});
+    loop();
+  }catch(e){msg.textContent='Start nahi hua: '+e.message+'. Camera permission aur internet check karo.';}
+};
+
+function loop(){
+  requestAnimationFrame(loop);
+  if(video.currentTime!==last){
+    last=video.currentTime;
+    hands=tracker.detectForVideo(video,performance.now()).landmarks;
+  }
+  const s=Math.max(640/video.videoWidth,640/video.videoHeight);
+  const w=video.videoWidth*s,h=video.videoHeight*s,ox=(640-w)/2,oy=(640-h)/2;
+  g.drawImage(video,ox,oy,w,h);
+  if(tint){g.fillStyle=tint;g.fillRect(0,0,640,640);}
+  g.font='600 28px system-ui';g.textAlign='center';g.textBaseline='middle';
+  for(const b of buttons){
+    g.fillStyle='rgba(6,18,31,.75)';g.fillRect(b.x,80,140,80);
+    g.fillStyle='#e8f6ff';g.fillText(b.label,b.x+70,120);
+  }
+  let any=false;
+  for(const hand of hands){
+    const p=hand.map(l=>({x:ox+l.x*w,y:oy+l.y*h}));
+    const d=(a,b)=>Math.hypot(p[a].x-p[b].x,p[a].y-p[b].y);
+    const pinch=d(4,8)<d(0,9)*0.35;
+    g.fillStyle=pinch?'#ffd166':'#53d8fb';
+    for(const q of p){g.beginPath();g.arc(q.x,q.y,7,0,7);g.fill();}
+    if(pinch){
+      any=true;
+      const x=(p[4].x+p[8].x)/2,y=(p[4].y+p[8].y)/2;
+      const hit=buttons.find(b=>x>b.x&&x<b.x+140&&y>80&&y<160);
+      if(hit&&!pinched)tint=hit.tint;
+    }
+  }
+  pinched=any;
+  out.drawImage(eye,0,0);out.drawImage(eye,640,0);
+}
+</script>
+</body>
+</html>
